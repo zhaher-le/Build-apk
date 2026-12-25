@@ -21,6 +21,15 @@ on:
         description: "Mode BUILD CEPAT: arm64 + skip lint + tanpa tree-shake (true/false)"
         required: false
         default: "false"
+      flutter_version:
+        description: "Versi Flutter: auto / 3.41.9 / 3.47.6"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - "auto"
+          - "3.41.9"
+          - "3.47.6"
 
 jobs:
   build:
@@ -77,6 +86,30 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
+      - name: Tentukan versi Flutter
+        id: flutterver
+        run: |
+          REQ="${{ github.event.inputs.flutter_version }}"
+          VER="3.41.9"
+          if [ "$REQ" = "3.41.9" ] || [ "$REQ" = "3.47.6" ]; then
+            VER="$REQ"
+          else
+            PUB="$PROJECT_DIR/pubspec.yaml"
+            FLUTTER_CONSTRAINT=""
+            if [ -f "$PUB" ]; then
+              FLUTTER_CONSTRAINT=$(grep -E '^[[:space:]]*flutter:' "$PUB" || true)
+            fi
+            echo "Constraint flutter di pubspec: ${FLUTTER_CONSTRAINT:-tidak ada}"
+            if echo "$FLUTTER_CONSTRAINT" | grep -Eq '3\.(4[2-9]|[5-9][0-9])'; then
+              VER="3.47.6"
+            elif grep -Eqs '3\.(4[2-9]|[5-9][0-9])' "$PROJECT_DIR/.fvmrc" "$PROJECT_DIR/.fvm/fvm_config.json" 2>/dev/null; then
+              VER="3.47.6"
+            fi
+          fi
+          echo "Flutter dipilih: $VER (permintaan: ${REQ:-auto})"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "FLUTTER_VERSION_SELECTED=$VER" >> "$GITHUB_ENV"
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -85,8 +118,8 @@ jobs:
 
       - name: Setup Flutter
         uses: subosito/flutter-action@main
-        with:
-          flutter-version: "3.41.9"
+          with:
+          flutter-version: "${{ steps.flutterver.outputs.version }}"
           channel: "stable"
           cache: true
 
@@ -125,12 +158,41 @@ jobs:
         run: exit 1
 
       - name: Get dependencies
+        id: pubget
+        continue-on-error: true
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           if [ -f "pubspec.yaml" ]; then
-            timeout 120s flutter pub get || echo "⚠️ Lanjut..."
-          fi
+                        flutter --version
+            set -o pipefail
+            timeout 300s flutter pub get 2>&1 | tee "$GITHUB_WORKSPACE/pub-get.log"
+                    fi
 
+      - name: Setup Flutter 3.47.6 (fallback auto)
+        if: ${{ steps.pubget.outcome == 'failure' && github.event.inputs.flutter_version == 'auto' && steps.flutterver.outputs.version == '3.41.9' }}
+        uses: subosito/flutter-action@main
+        with:
+          flutter-version: "3.47.6"
+          channel: stable
+          cache: true
+
+      - name: flutter pub get ulang dengan Flutter 3.47.6
+        if: ${{ steps.pubget.outcome == 'failure' && github.event.inputs.flutter_version == 'auto' && steps.flutterver.outputs.version == '3.41.9' }}
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          echo "pub get gagal di Flutter 3.41.9, mencoba Flutter 3.47.6..."
+          echo "FLUTTER_VERSION_SELECTED=3.47.6" >> "$GITHUB_ENV"
+          flutter --version
+          set -o pipefail
+          timeout 300s flutter pub get 2>&1 | tee "$GITHUB_WORKSPACE/pub-get.log"
+          echo "flutter pub get BERHASIL dengan Flutter 3.47.6"
+
+      - name: Gagal jika flutter pub get gagal
+        if: ${{ steps.pubget.outcome == 'failure' && !(github.event.inputs.flutter_version == 'auto' && steps.flutterver.outputs.version == '3.41.9') }}
+        run: |
+          echo "::error::flutter pub get GAGAL dengan Flutter ${{ steps.flutterver.outputs.version }}. Build dihentikan, periksa error pub get di bawah ini."
+          cat "$GITHUB_WORKSPACE/pub-get.log" || true
+          exit 1
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
