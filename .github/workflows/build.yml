@@ -193,6 +193,15 @@ jobs:
           echo "::error::flutter pub get GAGAL dengan Flutter ${{ steps.flutterver.outputs.version }}. Build dihentikan, periksa error pub get di bawah ini."
           cat "$GITHUB_WORKSPACE/pub-get.log" || true
           exit 1
+      - name: Perbaiki Gradle wrapper bila hilang
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ ! -f "android/gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "gradle-wrapper.jar tidak ada, membuat ulang wrapper..."
+            (cd android && gradle wrapper)
+          fi
+          ls -l android/gradle/wrapper/ || true
+
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
