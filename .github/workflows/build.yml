@@ -198,7 +198,7 @@ jobs:
         run: |
           if [ ! -f "android/gradle/wrapper/gradle-wrapper.jar" ]; then
             echo "gradle-wrapper.jar tidak ada, membuat ulang wrapper..."
-            (cd android && gradle wrapper)
+                        flutter create --platforms=android --org com.example --project-name hello_world . || true
           fi
           ls -l android/gradle/wrapper/ || true
 
