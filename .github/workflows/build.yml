@@ -118,7 +118,7 @@ jobs:
 
       - name: Setup Flutter
         uses: subosito/flutter-action@main
-          with:
+        with:
           flutter-version: "${{ steps.flutterver.outputs.version }}"
           channel: "stable"
           cache: true
